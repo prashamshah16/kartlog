@@ -3,6 +3,8 @@ import os
 import psycopg
 from dotenv import load_dotenv
 from fastapi import FastAPI
+from psycopg.rows import dict_row
+from fastapi import HTTPException
 
 load_dotenv()
 
@@ -28,3 +30,60 @@ def list_driver():
             cur.execute("SELECT id , name FROM drivers ORDER BY id;")
             rows = cur.fetchall()
     return [{"id": id_, "name": name} for id_, name in rows]
+
+@app.get("/tracks")
+def list_tracks():
+    with get_conn() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT id , name FROM tracks ORDER BY id;")
+            rows = cur.fetchall()
+    return rows
+
+@app.get("/leaderboard/{track_id}")
+def leaderboard(track_id: int):
+    with get_conn() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT 1 FROM tracks WHERE id = %s;",(track_id,))
+            if cur.fetchone() is  None:
+                raise HTTPException(status_code=404,detail="Track not found")
+            cur.execute("""select d.name as driver_name , MIN(l.time_ms) as best_lap_time_ms
+                                from drivers d 
+                                    inner join sessions s 
+                                        on d.id = s.driver_id
+                                    inner join laps l 
+                                        on s.id = l.session_id
+                                where s.track_id = %s
+                                group by d.name 
+                                order by best_lap_time_ms ;""",(track_id,))
+            rows = cur.fetchall()
+    return rows
+
+
+@app.get("/laps")
+def list_laps(driver_id: int | None = None, track_id: int | None = None):
+    conditions = []
+    params = []
+
+    if driver_id is not None:
+        conditions.append("s.driver_id = %s")
+        params.append(driver_id)
+    if track_id is not None:
+        conditions.append("s.track_id = %s")
+        params.append(track_id)
+
+    sql="""
+        SELECT l.id,d.name AS driver_name , t.name AS track_name, s.session_date,l.lap_number,l.time_ms
+        FROM laps l
+        JOIN sessions s ON s.id = l.session_id
+        JOIN drivers d ON d.id = s.driver_id
+        JOIN tracks t ON t.id = s.track_id
+    """
+    if conditions:
+        sql += " WHERE " + " AND ".join(conditions)
+    sql += " ORDER BY s.session_date,l.session_id,l.lap_number"
+
+    with get_conn() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(sql, params)
+            return cur.fetchall()
+
