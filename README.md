@@ -44,6 +44,12 @@ docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < s
 ```
 ⚠️ `schema.sql` drops and recreates all tables, so re-running it wipes the data.
 
+### 5b. Apply migrations
+```bash
+docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < migrations/002_auth.sql
+```
+
+
 ### 6. Load the sample data
 ```bash
 docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < seed.sql
@@ -144,3 +150,12 @@ ORDER BY d.name, t.name;
 ```
 All 10 queries are in `queries.sql`.
 
+### 9. Run the API
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+fastapi dev app/main.py --host 127.0.0.1 --port 8000
+```
+Open `http://127.0.0.1:8000/docs` to try the endpoints.

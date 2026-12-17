@@ -5,10 +5,23 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from psycopg.rows import dict_row
 from fastapi import HTTPException
+from pydantic import BaseModel 
+from pwdlib import PasswordHash
 
 load_dotenv()
 
 app = FastAPI()
+hasher = PasswordHash.recommended()
+
+class RegisterIn(BaseModel):
+    name: str
+    email: str
+    password: str
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
 
 def get_conn():
     return psycopg.connect(
@@ -87,3 +100,35 @@ def list_laps(driver_id: int | None = None, track_id: int | None = None):
             cur.execute(sql, params)
             return cur.fetchall()
 
+
+@app.post("/register", status_code=201)
+def register(body: RegisterIn):
+    hashed = hasher.hash(body.password)
+    with get_conn() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            try:    
+                cur.execute(
+                    """
+                    INSERT INTO drivers (name,email,password_hash)
+                    VALUES (%s, %s, %s)
+                    RETURNING id, name, email, role
+                    """,
+                    (body.name, body.email, hashed),
+                    
+                )
+            except psycopg.errors.UniqueViolation:
+                raise HTTPException(status_code=409, detail="Email already registered")
+            return cur.fetchone()
+
+
+@app.post("/login")
+def login(body: LoginIn):
+    with get_conn() as conn:
+            with conn.cursor(row_factory=dict_row) as cur:
+                    cur.execute(
+                        "SELECT id, name,role,password_hash FROM drivers WHERE email = %s",(body.email,)
+                    )
+                    row = cur.fetchone()
+    if row is None or not hasher.verify(body.password, row["password_hash"]):
+        raise HTTPException(status_code=401,detail="Invalid email or password")
+    return {"id": row["id"],"name": row["name"],"role": row["role"]}
