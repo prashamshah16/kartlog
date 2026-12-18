@@ -1,17 +1,24 @@
 import os 
 
+import jwt
+from datetime import datetime, timedelta, timezone
 import psycopg
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Depends, status
 from psycopg.rows import dict_row
-from fastapi import HTTPException
-from pydantic import BaseModel 
+from pydantic import BaseModel, Field
 from pwdlib import PasswordHash
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 load_dotenv()
 
+JWT_SECRET = os.environ["JWT_SECRET"]
+ALGORITHM = "HS256"
+TOKEN_MINUTES = 30
+
 app = FastAPI()
 hasher = PasswordHash.recommended()
+bearer = HTTPBearer(auto_error=False)
 
 class RegisterIn(BaseModel):
     name: str
@@ -22,6 +29,10 @@ class LoginIn(BaseModel):
     email: str
     password: str
 
+class LapIn(BaseModel):
+    session_id: int
+    lap_number: int = Field(gt=0)
+    time_ms: int = Field(gt=0)
 
 def get_conn():
     return psycopg.connect(
@@ -31,6 +42,23 @@ def get_conn():
         password=os.environ["POSTGRES_PASSWORD"],
         dbname=os.environ["POSTGRES_DB"],
     )
+
+def create_token(driver_id: int, role: str) -> str:
+    payload = {
+        "sub": str(driver_id),
+        "role": role, 
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=TOKEN_MINUTES),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=ALGORITHM)
+
+def get_current_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer)):
+    if creds is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(creds.credentials, JWT_SECRET,algorithms=[ALGORITHM])
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    return {"id": int(payload["sub"]),"role": payload["role"]}
 
 @app.get("/health")
 def health():
@@ -131,4 +159,31 @@ def login(body: LoginIn):
                     row = cur.fetchone()
     if row is None or not hasher.verify(body.password, row["password_hash"]):
         raise HTTPException(status_code=401,detail="Invalid email or password")
-    return {"id": row["id"],"name": row["name"],"role": row["role"]}
+    token = create_token(row["id"], row["role"])
+    return {"access_token": token, "token_type": "bearer"}
+
+
+@app.get("/me")
+def me(user: dict = Depends(get_current_user)):
+    return user
+
+
+@app.post("/laps", status_code=201)
+def create_lap(
+    body: LapIn,
+    user: dict = Depends(get_current_user),
+):
+    with get_conn()as conn: 
+        with conn.cursor(row_factory=dict_row) as cur:
+            try:
+                cur.execute(
+                    """
+                    INSERT INTO laps (session_id, lap_number, time_ms)
+                    VALUES (%s, %s, %s)
+                    RETURNING id, session_id, lap_number, time_ms
+                    """,
+                    (body.session_id, body.lap_number, body.time_ms),
+                )
+            except psycopg.errors.ForeignKeyViolation:
+                raise HTTPException(status_code=404, detail="Session not found")
+            return cur.fetchone()
