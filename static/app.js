@@ -81,3 +81,35 @@ document.querySelector("#track").addEventListener("change", (e) => {
   loadLeaderboard(e.target.value);
 });
 loadTracks();
+
+document.querySelector("#lap-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const body = {
+    session_id: Number(document.querySelector("#session").value),
+    lap_number: Number(document.querySelector("#lapno").value),
+    time_ms: Math.round(Number(document.querySelector("#time").value) * 1000),
+  };
+
+  const token = localStorage.getItem("token");
+  const res = await fetch("/laps", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  const msg = document.querySelector("#message");
+  if (!res.ok) {
+    const err = await res.json();
+    const text = Array.isArray(err.detail)
+        ? err.detail.map(d => d.msg).join(", ")
+        : err.detail;
+    msg.textContent = `Error ${res.status}: ${text}`;
+    return;
+  }
+
+  msg.textContent = "Lap added ✅";
+  await loadLeaderboard(document.querySelector("#track").value);
+});

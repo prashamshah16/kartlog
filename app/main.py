@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import psycopg
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Depends, status
+from fastapi.staticfiles import StaticFiles
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 from pwdlib import PasswordHash
@@ -211,3 +212,5 @@ def delete_lap(lap_id: int, user: dict = Depends(get_current_user)):
                 "DELETE FROM laps WHERE id = %s",
                 (lap_id,),
             )
+
+app.mount("/", StaticFiles(directory="static", html=True), name="static")

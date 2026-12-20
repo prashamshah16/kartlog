@@ -15,6 +15,12 @@
   <section id="user-box" hidden>
     Logged in as <span id="who"></span>
     <button id="logout">Log out</button>
+    <form id="lap-form">
+        <input id="session" type="number" placeholder="session id" required>
+        <input id="lapno" type="number" placeholder="lap #" required>
+        <input id="time" type="number" step="0.001" placeholder="time (s), e.g. 26.4" required>
+        <button type="submit">Add lap</button>
+    </form>
   </section>
 
   <section>
