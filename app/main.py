@@ -37,8 +37,8 @@ class LapIn(BaseModel):
 
 def get_conn():
     return psycopg.connect(
-        host="127.0.0.1",
-        port=5433,
+        host=os.environ.get("DB_HOST", "127.0.0.1"),
+        port=int(os.environ.get("DB_PORT", "5433")),
         user=os.environ["POSTGRES_USER"],
         password=os.environ["POSTGRES_PASSWORD"],
         dbname=os.environ["POSTGRES_DB"],
