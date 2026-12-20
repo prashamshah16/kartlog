@@ -187,3 +187,27 @@ def create_lap(
             except psycopg.errors.ForeignKeyViolation:
                 raise HTTPException(status_code=404, detail="Session not found")
             return cur.fetchone()
+
+
+@app.delete("/laps/{lap_id}", status_code=204)
+def delete_lap(lap_id: int, user: dict = Depends(get_current_user)):
+    with get_conn() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                SELECT s.driver_id
+                FROM laps l
+                JOIN sessions s ON s.id = l.session_id
+                WHERE l.id = %s
+                """,
+                (lap_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail="Lap not found")
+            if row["driver_id"] != user["id"] and user["role"] != "admin":
+                raise HTTPException(status_code=403, detail="Not your lap")
+            cur.execute(
+                "DELETE FROM laps WHERE id = %s",
+                (lap_id,),
+            )
