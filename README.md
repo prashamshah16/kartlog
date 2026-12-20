@@ -1,8 +1,53 @@
 # KartLog
 
-## What it is
-This is a project which stores the lap timings of the karting sessions done by me and my friends. Each track has its own application and each application just showcasing drivers details only. I created a place where me and my friends can store our track times of different sessions and easily compare the differences. Its build with postgresql database and runs in a docker container on my server . Right now it's the database layer; an API and a web page for friends (over Tailscale) are planned. 
+Lap times from our go-karting sessions, in one place. Every track has its own app that only shows a driver's own details, so I built a shared place where my friends and I log our laps and see who's fastest on each track.
 
+![Leaderboard](docs/leaderboard.png)
+
+![Adding a lap](docs/add-lap.png)
+
+## Features
+- **Leaderboard per track**: best lap per driver, shown as `m:ss.mmm`
+- **Accounts**: register + login, passwords hashed with Argon2 (salted, never stored or returned in plain text)
+- **JWT auth**: login returns a signed token (30 min); protected endpoints answer **401** without a valid one
+- **Roles**: drivers can delete only their own laps, admins can delete any (**403** otherwise, **404** for a missing lap)
+- **Validation**: bad input gets a clear **422** (e.g. a negative lap time), a used email gets **409**, never a raw 500
+- **REST API** with interactive docs at `/docs`
+- **Runs in Docker Compose** (API + database) and comes back on its own after a reboot
+
+## Stack
+PostgreSQL 16 · FastAPI · psycopg 3 · PyJWT · pwdlib (Argon2) · Docker Compose · plain HTML + JavaScript (no framework)
+
+## Quick start
+```bash
+git clone git@github.com:prashamshah16/kartlog.git && cd kartlog
+cp .env.example .env            # then set your own POSTGRES_PASSWORD and JWT_SECRET
+docker compose up -d --build
+```
+Then create the tables and load the sample data once (steps 5-6 under **Details**), and open http://127.0.0.1:8000.
+
+Make a strong `JWT_SECRET` with:
+```bash
+python3 -c "import secrets; print(secrets.token_hex(32))"
+```
+
+## API
+| Method | Path | Auth | What it does |
+|---|---|---|---|
+| GET | `/health` | – | `{"status": "ok"}` |
+| GET | `/drivers` | – | All drivers |
+| GET | `/tracks` | – | All tracks |
+| GET | `/leaderboard/{track_id}` | – | Best lap per driver on one track, fastest first (404 if the track doesn't exist) |
+| GET | `/laps?driver_id=&track_id=` | – | Laps, optionally filtered |
+| POST | `/register` | – | Create an account → 201 (409 if the email is taken) |
+| POST | `/login` | – | Get a JWT → `{"access_token", "token_type": "bearer"}` (401 on a wrong email or password) |
+| GET | `/me` | Bearer | Who the token belongs to |
+| POST | `/laps` | Bearer | Add a lap → 201 |
+| DELETE | `/laps/{lap_id}` | Bearer | Delete a lap: its own driver or an admin → 204 |
+
+---
+
+# Details
 
 ## Tables
 
@@ -10,7 +55,7 @@ This is a project which stores the lap timings of the karting sessions done by m
 erDiagram
     DRIVERS ||--o{ SESSIONS : "drives"
     TRACKS ||--o{ SESSIONS : "records"
-    SESSIONS ||--o{ LAPS : "times" 
+    SESSIONS ||--o{ LAPS : "times"
 ```
 
 ## How to run it
@@ -24,31 +69,27 @@ erDiagram
 git clone git@github.com:prashamshah16/kartlog.git
 cd kartlog
 ```
+If you already run a project called `kartlog` on this machine, clone into a different folder name (`git clone ... kartlog-test`), or both will share the same database volume.
 
 ### 3. Set your secrets
 ```bash
 cp .env.example .env
 ```
-Open `.env` and set your own values (at least change `POSTGRES_PASSWORD`). `.env` is gitignored, so your password never gets committed.
+Open `.env` and set your own values (at least `POSTGRES_PASSWORD` and `JWT_SECRET`). `.env` is gitignored, so your secrets never get committed.
 
-### 4. Start the database
+### 4. Start the database and the API
 ```bash
-docker compose up -d
-docker compose ps    # db should show "Up"
+docker compose up -d --build
+docker compose ps    # db and api should show "Up"
 ```
-Postgres runs on `127.0.0.1:5433`, so only this machine can reach it. Data is kept in a named volume, so it survives `docker compose down` (but not `down -v`).
+Postgres runs on `127.0.0.1:5433` and the API on `127.0.0.1:8000`, so only this machine can reach them. Data is kept in a named volume, so it survives `docker compose down` (but not `down -v`).
 
 ### 5. Create the tables
 ```bash
 docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < schema.sql
-```
-⚠️ `schema.sql` drops and recreates all tables, so re-running it wipes the data.
-
-### 5b. Apply migrations
-```bash
 docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < migrations/002_auth.sql
 ```
-
+⚠️ `schema.sql` drops and recreates all tables, so re-running it wipes the data.
 
 ### 6. Load the sample data
 ```bash
@@ -56,7 +97,7 @@ docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < s
 ```
 Expected: `INSERT 0 5`, `INSERT 0 2`, `INSERT 0 9`, `INSERT 0 45`.
 
-### 7. Run the queries
+### 7. Run the example queries
 ```bash
 docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < queries.sql
 ```
@@ -66,6 +107,15 @@ docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < q
 docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
 Useful commands: `\dt` (list tables), `\d laps` (describe a table), `\q` (quit).
+
+### 9. (Optional) Run the API without Docker, for development
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+fastapi dev app/main.py --host 127.0.0.1 --port 8000
+```
+Stop the `api` container first (`docker compose stop api`), since both use port 8000. Open `http://127.0.0.1:8000/docs` to try the endpoints.
 
 ## Example queries
 
@@ -78,17 +128,6 @@ JOIN tracks t   ON s.track_id = t.id
 JOIN laps l     ON s.id = l.session_id
 GROUP BY d.name, t.name
 ORDER BY d.name, t.name;
-```
-```
- driver_name |   track_name   | best_lap_time_ms
--------------+----------------+------------------
- aarush      | erdas speedway |            30000
- aarush      | indikarting    |            25000
- aryan       | indikarting    |            25000
- khushi      | indikarting    |            26000
- prasham     | erdas speedway |            31980
- prasham     | indikarting    |            26392
-(6 rows)
 ```
 Karthik has no sessions, so the INNER JOINs leave him out.
 
@@ -107,14 +146,6 @@ JOIN laps l     ON l.session_id = s.id
 JOIN drivers d  ON d.id = s.driver_id
 JOIN tracks t   ON t.id = rec.track_id
 ORDER BY t.name, d.name;
-```
-```
-   track_name   | driver_name | record_ms
-----------------+-------------+-----------
- erdas speedway | aarush      |     30000
- indikarting    | aarush      |     25000
- indikarting    | aryan       |     25000
-(3 rows)
 ```
 Two passes: find the record per track first, then join back to find who drove it. A tie gives two record holders.
 
@@ -137,25 +168,4 @@ JOIN (
 GROUP BY d.name, t.name, rec.record_ms
 ORDER BY d.name, t.name;
 ```
-```
- driver_name |   track_name   | personal_best_lap_time_ms | track_record | difference_from_record
--------------+----------------+---------------------------+--------------+------------------------
- aarush      | erdas speedway |                     30000 |        30000 |                  0.000
- aarush      | indikarting    |                     25000 |        25000 |                  0.000
- aryan       | indikarting    |                     25000 |        25000 |                  0.000
- khushi      | indikarting    |                     26000 |        25000 |                  1.000
- prasham     | erdas speedway |                     31980 |        30000 |                  1.980
- prasham     | indikarting    |                     26392 |        25000 |                  1.392
-(6 rows)
-```
 All 10 queries are in `queries.sql`.
-
-### 9. Run the API
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-fastapi dev app/main.py --host 127.0.0.1 --port 8000
-```
-Open `http://127.0.0.1:8000/docs` to try the endpoints.
