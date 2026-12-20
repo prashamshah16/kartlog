@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head><title>KartLog</title></head>
+<body>
+  <h1>KartLog</h1>
+
+  <section id="login-box">
+    <form id="login-form">
+      <input id="email" type="email" placeholder="email" required>
+      <input id="password" type="password" placeholder="password" required>
+      <button type="submit">Log in</button>
+    </form>
+  </section>
+
+  <section id="user-box" hidden>
+    Logged in as <span id="who"></span>
+    <button id="logout">Log out</button>
+    <form id="lap-form">
+        <input id="session" type="number" placeholder="session id" required>
+        <input id="lapno" type="number" placeholder="lap #" required>
+        <input id="time" type="number" step="0.001" placeholder="time (s), e.g. 26.4" required>
+        <button type="submit">Add lap</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Leaderboard</h2>
+    <select id="track"></select>
+    <table>
+        <thead><tr><th>#</th><th>Driver</th><th>Best lap</th></tr></thead>
+        <tbody id="board"></tbody>
+    </table>
+  </section>
+
+  <p id="message"></p>
+
+  <script src="app.js"></script>
+</body>
+</html>
