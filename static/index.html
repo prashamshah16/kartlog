@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html>
+<head><title>KartLog</title></head>
+<body>
+  <h1>KartLog</h1>
+
+  <section id="login-box">
+    <form id="login-form">
+      <input id="email" type="email" placeholder="email" required>
+      <input id="password" type="password" placeholder="password" required>
+      <button type="submit">Log in</button>
+    </form>
+  </section>
+
+  <section id="user-box" hidden>
+    Logged in as <span id="who"></span>
+    <button id="logout">Log out</button>
+  </section>
+
+  <section>
+    <h2>Leaderboard</h2>
+    <select id="track"></select>
+    <table>
+        <thead><tr><th>#</th><th>Driver</th><th>Best lap</th></tr></thead>
+        <tbody id="board"></tbody>
+    </table>
+  </section>
+
+  <p id="message"></p>
+
+  <script src="app.js"></script>
+</body>
+</html>
